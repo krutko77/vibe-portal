@@ -409,47 +409,46 @@ curl -k -sS -o /dev/null -w '%{http_code}\n' https://<ваш IP>/admin-code/    
 но если нужна полная идентичность поведения — перенести оба куска руками
 из `nginx/vibe.kiselevgroup.com` при копировании шаблона.
 
-## 8c. Поддомен `vps-desktop.es-trans.ru` (удалённый рабочий стол, 2026-11-28)
+## 8c. Поддомен `vps-desktop.es-trans.ru` — НЕ на этом сервере (2026-11-28)
 
-Не часть портала: отдельный vhost на этом же хосте под удалённый рабочий стол,
-который пользователь настраивает сам. Пока сервиса нет — заглушка
-`200 "remote desktop not configured yet"`.
+Удалённый рабочий стол пользователя живёт на **другом VPS — `72.56.20.242`**
+(тот же, где squid `:3128` = `HTTPS_PROXY` шима/панели, см. §6.2). К порталу
+не относится, на `201.51.4.183` от него ничего не осталось (vhost и
+сертификат, временно заведённые здесь, удалены). Раздел — справочный, чтобы
+при работе с прокси-VPS не сломать одно другим.
 
-- Конфиг: `nginx/vps-desktop.es-trans.ru` в репо = `/etc/nginx/sites-available/`
-  (+ симлинк в `sites-enabled/`). В комментарии сверху — готовый блок
-  `proxy_pass` с WebSocket (`Upgrade`/`Connection`, `proxy_read_timeout 1d`,
-  `proxy_buffering off`) для noVNC/Guacamole; подставить порт сервиса,
-  слушающего `127.0.0.1` (не выставлять VNC/RDP наружу).
-- DNS: поддомен заведён в панели Timeweb (NS `ns1/ns2.timeweb.ru`,
-  `ns3/ns4.timeweb.org`). Timeweb по умолчанию ставит A-запись на свой
-  хостинг `92.53.96.243` — её надо руками заменить на IP сервера. Выпускать
-  сертификат только когда **все четыре** NS отдают новый IP (обновляются
-  не одновременно, ~5 мин):
+На `72.56.20.242` (Ubuntu 24.04; доступ `ssh root@72.56.20.242` ключом
+`/root/.ssh/id_ed25519` этого хоста, `claude-code@vibe-portal-host`):
+- `desktop-vnc.service` — `x11vnc` на `127.0.0.1:5900`, пароль `-rfbauth`;
+  `desktop-novnc.service` — `websockify` noVNC на `:6080` (снаружи закрыт ufw).
+- nginx `/etc/nginx/sites-available/vps-desktop.es-trans.ru`: `/` → 302 на
+  `/vnc.html?autoconnect=1&resize=remote&path=websockify`, остальное →
+  `proxy_pass http://127.0.0.1:6080` с WebSocket, таймауты `1d`,
+  `proxy_buffering off`. Дефолтный vhost снят.
+- TLS: Let's Encrypt (`certbot --nginx … --redirect`), до 2027-02-26,
+  автопродление `certbot.timer`, `renew --dry-run` проходит.
+- ufw: открыты `80`, `443` (+ ранее `22`; `3128` только для `201.51.4.183`).
+- DNS: A `vps-desktop.es-trans.ru` → `72.56.20.242` в панели Timeweb.
+  **AAAA удалена** — Timeweb по умолчанию ставит IPv6 своего хостинга, LE
+  валидирует по IPv6 первым → выпуск упал бы.
+
+Уроки для любых новых поддоменов `*.es-trans.ru` (в т.ч. для deploy-service):
+- Новый поддомен в Timeweb по умолчанию смотрит на хостинг `92.53.96.243`
+  (+ AAAA хостинга) — A надо менять руками, AAAA удалять.
+- NS Timeweb обновляются не одновременно (до ~25 мин отставание одного NS);
+  certbot запускать, только когда все четыре отдают новый IP:
   ```bash
   for ns in ns1.timeweb.ru ns2.timeweb.ru ns3.timeweb.org ns4.timeweb.org; do
-    echo "$ns: $(dig +short A vps-desktop.es-trans.ru @$ns)"; done
+    echo "$ns: $(dig +short A <домен> @$ns)"; done
   ```
-- Сертификат (Let's Encrypt, до 2027-02-26, автопродление — штатный
-  `certbot.timer`):
-  ```bash
-  env -u HTTPS_PROXY -u HTTP_PROXY -u https_proxy -u http_proxy \
-    certbot --nginx -d vps-desktop.es-trans.ru --non-interactive --redirect
-  ```
-  **Ловушка:** в интерактивной shell (сессия Claude в admin code-server)
-  выставлен `HTTPS_PROXY` (из `proxy.env`), и этот прокси отвечает 403 на
-  `acme-v02.api.letsencrypt.org` → `ProxyError: Tunnel connection failed`.
-  Отсюда `env -u`. `certbot.service` запускается без прокси (`Environment=`
-  пуст), поэтому автопродление не затронуто. Вторая ловушка: локальный
-  резолвер хоста какое-то время кэширует старый IP — проверять через
-  `curl --resolve vps-desktop.es-trans.ru:443:<IP сервера> https://…`.
-- Проверка: `https://vps-desktop.es-trans.ru/` → заглушка, `http://` → 301 на
-  https, `openssl s_client -connect <IP>:443 -servername vps-desktop.es-trans.ru`
-  → `CN = vps-desktop.es-trans.ru`, issuer Let's Encrypt.
-- На новом сервере: повторить DNS + `cp nginx/vps-desktop.es-trans.ru
-  /etc/nginx/sites-available/`, но **сначала убрать из копии строки
-  `# managed by Certbot`** (их конфиг ссылается на ещё не выпущенный
-  сертификат, `nginx -t` упадёт) — либо завести голый `listen 80` и дать
-  certbot дописать TLS сам.
+- certbot **на этом хосте** из интерактивной shell запускать как
+  `env -u HTTPS_PROXY -u HTTP_PROXY -u https_proxy -u http_proxy certbot …`:
+  squid на `72.56.20.242` отвечает 403 на `acme-v02.api.letsencrypt.org`
+  (`ProxyError: Tunnel connection failed`). `certbot.service` идёт без прокси
+  — автопродление не затронуто. Локальный резолвер хоста кэширует старый IP —
+  проверять через `curl --resolve <домен>:443:<IP>`.
+- `certbot renew --dry-run` без TTY делает случайную паузу до 8 мин — для
+  ручной проверки `--no-random-sleep-on-renew`.
 
 ## 9. Бутстрап первого admin'а
 
