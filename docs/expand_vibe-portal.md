@@ -409,6 +409,48 @@ curl -k -sS -o /dev/null -w '%{http_code}\n' https://<ваш IP>/admin-code/    
 но если нужна полная идентичность поведения — перенести оба куска руками
 из `nginx/vibe.kiselevgroup.com` при копировании шаблона.
 
+## 8c. Поддомен `vps-desktop.es-trans.ru` (удалённый рабочий стол, 2026-11-28)
+
+Не часть портала: отдельный vhost на этом же хосте под удалённый рабочий стол,
+который пользователь настраивает сам. Пока сервиса нет — заглушка
+`200 "remote desktop not configured yet"`.
+
+- Конфиг: `nginx/vps-desktop.es-trans.ru` в репо = `/etc/nginx/sites-available/`
+  (+ симлинк в `sites-enabled/`). В комментарии сверху — готовый блок
+  `proxy_pass` с WebSocket (`Upgrade`/`Connection`, `proxy_read_timeout 1d`,
+  `proxy_buffering off`) для noVNC/Guacamole; подставить порт сервиса,
+  слушающего `127.0.0.1` (не выставлять VNC/RDP наружу).
+- DNS: поддомен заведён в панели Timeweb (NS `ns1/ns2.timeweb.ru`,
+  `ns3/ns4.timeweb.org`). Timeweb по умолчанию ставит A-запись на свой
+  хостинг `92.53.96.243` — её надо руками заменить на IP сервера. Выпускать
+  сертификат только когда **все четыре** NS отдают новый IP (обновляются
+  не одновременно, ~5 мин):
+  ```bash
+  for ns in ns1.timeweb.ru ns2.timeweb.ru ns3.timeweb.org ns4.timeweb.org; do
+    echo "$ns: $(dig +short A vps-desktop.es-trans.ru @$ns)"; done
+  ```
+- Сертификат (Let's Encrypt, до 2027-02-26, автопродление — штатный
+  `certbot.timer`):
+  ```bash
+  env -u HTTPS_PROXY -u HTTP_PROXY -u https_proxy -u http_proxy \
+    certbot --nginx -d vps-desktop.es-trans.ru --non-interactive --redirect
+  ```
+  **Ловушка:** в интерактивной shell (сессия Claude в admin code-server)
+  выставлен `HTTPS_PROXY` (из `proxy.env`), и этот прокси отвечает 403 на
+  `acme-v02.api.letsencrypt.org` → `ProxyError: Tunnel connection failed`.
+  Отсюда `env -u`. `certbot.service` запускается без прокси (`Environment=`
+  пуст), поэтому автопродление не затронуто. Вторая ловушка: локальный
+  резолвер хоста какое-то время кэширует старый IP — проверять через
+  `curl --resolve vps-desktop.es-trans.ru:443:<IP сервера> https://…`.
+- Проверка: `https://vps-desktop.es-trans.ru/` → заглушка, `http://` → 301 на
+  https, `openssl s_client -connect <IP>:443 -servername vps-desktop.es-trans.ru`
+  → `CN = vps-desktop.es-trans.ru`, issuer Let's Encrypt.
+- На новом сервере: повторить DNS + `cp nginx/vps-desktop.es-trans.ru
+  /etc/nginx/sites-available/`, но **сначала убрать из копии строки
+  `# managed by Certbot`** (их конфиг ссылается на ещё не выпущенный
+  сертификат, `nginx -t` упадёт) — либо завести голый `listen 80` и дать
+  certbot дописать TLS сам.
+
 ## 9. Бутстрап первого admin'а
 
 ```bash
