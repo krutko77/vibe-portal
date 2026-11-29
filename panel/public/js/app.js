@@ -1043,6 +1043,15 @@ const TOKEN_BADGE = { ok: 'обновляется', warn: 'сбой обновл
 // Refresh-токен живёт ~30 дней от `claude login`, ротация срок не продлевает —
 // заранее напоминаем о ручном входе (инцидент 2026-11-29).
 const RT_WARN_MS = 5 * 86_400_000, RT_CRIT_MS = 86_400_000;
+const RT_BADGE = { ok: 'действует', warn: 'скоро вход', expired: 'нужен вход' };
+
+function setTokenBadge(st, text) {
+  $('#tokenWidget').classList.remove('ok', 'warn', 'expired');
+  $('#tokenWidget').classList.add(st);
+  const badge = $('#tokenBadge');
+  badge.className = 'token-badge ' + st;
+  badge.textContent = text;
+}
 
 function fmtDur(ms) {
   const min = Math.max(0, Math.round(Math.abs(ms) / 60000));
@@ -1072,58 +1081,70 @@ async function refreshClaudeToken() {
   $('#tokenRefresh')?.classList.add('spin');
   try {
     const t = await api('/api/claude-token');
-    let st = t.status || 'expired';
     const r = t.refresh || {};
-    const rtLeft = t.refreshTokenValidForMs;
-    const rtSt = rtLeft == null ? null
-      : rtLeft <= RT_CRIT_MS ? 'expired' : rtLeft <= RT_WARN_MS ? 'warn' : null;
-    if (st === 'ok' && rtSt) st = 'warn'; // жёлтая рамка, бейдж — свой
-    $('#tokenWidget').classList.remove('ok', 'warn', 'expired');
-    $('#tokenWidget').classList.add(st);
-    const badge = $('#tokenBadge');
-    badge.className = 'token-badge ' + st;
-    badge.textContent = (rtSt && t.status === 'ok') ? 'нужен вход' : (TOKEN_BADGE[st] || st);
-
-    const rows = [];
-    if (t.shimUp && t.expiresAt) {
-      rows.push(['Действует', t.validForMs > 0
-        ? `ещё ${fmtDur(t.validForMs)}`
-        : `истёк ${fmtDur(t.validForMs)} назад`]);
-      rows.push(['Истекает', fmtHm(t.expiresAt)]);
-      // шим обновляет за 10 мин до истечения (refreshIfNeeded, тик 5 мин)
-      if (t.validForMs > 0) rows.push(['След. обновление', `≈ ${fmtHm(t.expiresAt - 10 * 60_000)}`]);
-      rows.push(['Обновлён', r.lastOkAt ? fmtAgo(r.lastOkAt)
-        : r.startedAt ? `с запуска шима (${fmtHm(r.startedAt)}) не было` : '—']);
-      if (t.refreshTokenExpiresAt) rows.push(['Вход до', rtLeft > 0
-        ? `${fmtHm(t.refreshTokenExpiresAt)} · ${fmtDur(rtLeft)}`
-        : `истёк ${fmtHm(t.refreshTokenExpiresAt)}`]);
-    }
-    let html = rows.length ? `<div class="token-kv">${rows.map(([k, v]) =>
-      `<div class="token-kv-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`).join('')}</div>` : '';
+    const kv = (rows) => `<div class="token-kv">${rows.map(([k, v]) =>
+      `<div class="token-kv-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`).join('')}</div>`;
+    const alert = (st, head, text) => `<div class="token-alert ${st}"><b>${escapeHtml(head)}</b>${text}</div>`;
+    const sec = (title, note, st, label, inner) => `<section class="token-sec">
+      <div class="token-sec-head"><span class="token-sec-title">${escapeHtml(title)}</span>
+        <span class="token-sec-note">${escapeHtml(note)}</span>
+        <span class="token-badge ${st}">${escapeHtml(label)}</span></div>${inner}</section>`;
 
     if (!t.shimUp) {
-      html += `<div class="token-alert expired"><b>Шим недоступен</b>
-        Ученики не могут работать с Claude. Проверьте
-        <code>systemctl status anthropic-shim</code>.
-        <br><code>${escapeHtml(t.error || '')}</code></div>`;
-    } else if (st !== 'ok') {
-      const since = r.failingSince ? `Обновление не проходит с ${fmtAgo(r.failingSince)}, попыток: ${r.failures}. ` : '';
-      const head = st === 'expired' ? 'Токен истёк — Claude у учеников не работает' : 'Автообновление токена не проходит';
-      // «fetch failed» = сеть/прокси, «invalid_grant» = refresh-токен отозван
-      const hint = /Refresh token expired/i.test(r.lastError || '')
-        ? 'Закончился срок refresh-токена (~30 дней от входа): нужен повторный <code>claude login</code> на сервере.'
-        : /invalid_grant|401|400/.test(r.lastError || '')
-        ? 'Refresh-токен отклонён: нужен повторный <code>claude login</code> на сервере.'
-        : 'Похоже на проблему сети/прокси: проверьте <code>/data/config/env/proxy.env</code> (пароль прокси) и доступность прокси-VPS.';
-      html += `<div class="token-alert ${st}"><b>${escapeHtml(head)}</b>
-        ${escapeHtml(since)}${hint}
-        ${r.lastError ? `<br><code>${escapeHtml(r.lastError)}</code>` : ''}</div>`;
-    } else if (rtSt) {
-      const left = rtLeft > 0 ? `осталось ${fmtDur(rtLeft)}` : 'срок вышел';
-      html += `<div class="token-alert ${rtSt}"><b>Скоро понадобится вход в Claude</b>
-        Refresh-токен действует до ${escapeHtml(fmtHm(t.refreshTokenExpiresAt))} (${escapeHtml(left)}),
-        автообновление его не продлевает. Выполните <code>claude login</code> на сервере заранее.</div>`;
+      setTokenBadge('expired', 'шим лежит');
+      body.innerHTML = alert('expired', 'Шим недоступен', `Ученики не могут работать с Claude. Проверьте
+        <code>systemctl status anthropic-shim</code>.<br><code>${escapeHtml(t.error || '')}</code>`);
+      return;
     }
+
+    // Refresh-токен: абсолютный срок (~30 дн от claude login), ротация не продлевает.
+    // Ответ «Refresh token expired» — тоже его проблема, даже если срок в файле не указан.
+    const rtLeft = t.refreshTokenValidForMs;
+    const rtDead = !!r.failingSince && /Refresh token expired|invalid_grant/i.test(r.lastError || '');
+    const rtSt = rtDead || (rtLeft != null && rtLeft <= RT_CRIT_MS) ? 'expired'
+      : rtLeft != null && rtLeft <= RT_WARN_MS ? 'warn' : 'ok';
+    const rtRows = t.refreshTokenExpiresAt ? [
+      ['Действует до', fmtHm(t.refreshTokenExpiresAt)],
+      rtLeft > 0 ? ['Осталось', fmtDur(rtLeft)] : ['Истёк', `${fmtDur(rtLeft)} назад`],
+    ] : [['Срок', 'неизвестен']];
+    let rtHtml = kv(rtRows);
+    if (rtDead) {
+      rtHtml += alert('expired', 'Refresh-токен недействителен', `${/expired/i.test(r.lastError)
+        ? 'Закончился срок (~30 дней от входа).' : 'Сервер его отклонил (отозван или заменён).'}
+        Автообновление невозможно — нужен <code>claude login</code> на сервере.`);
+    } else if (rtSt !== 'ok') {
+      rtHtml += alert(rtSt, 'Скоро понадобится вход в Claude', `Автообновление срок не продлевает.
+        Выполните <code>claude login</code> на сервере заранее.`);
+    }
+
+    // Access-токен: живёт ~8 ч, шим обновляет за 10 мин до истечения (тик 5 мин).
+    const atSt = t.status || 'expired';
+    const atRows = [];
+    if (t.expiresAt) {
+      atRows.push(['Действует', t.validForMs > 0 ? `ещё ${fmtDur(t.validForMs)}` : `истёк ${fmtDur(t.validForMs)} назад`]);
+      atRows.push(['Истекает', fmtHm(t.expiresAt)]);
+      if (t.validForMs > 0) atRows.push(['След. обновление', `≈ ${fmtHm(t.expiresAt - 10 * 60_000)}`]);
+    }
+    atRows.push(['Обновлён', r.lastOkAt ? fmtAgo(r.lastOkAt)
+      : r.startedAt ? `с запуска шима (${fmtHm(r.startedAt)}) не было` : '—']);
+    let atHtml = kv(atRows);
+    if (atSt !== 'ok') {
+      const since = r.failingSince ? `Обновление не проходит с ${fmtAgo(r.failingSince)}, попыток: ${r.failures}. ` : '';
+      const head = atSt === 'expired' ? 'Истёк — Claude у учеников не работает' : 'Автообновление не проходит';
+      // причина в refresh-токене описана в его секции; иначе это сеть/прокси
+      const hint = rtDead ? 'Причина — refresh-токен (см. ниже).'
+        : 'Похоже на проблему сети/прокси: проверьте <code>/data/config/env/proxy.env</code> (пароль прокси) и доступность прокси-VPS.';
+      atHtml += alert(atSt, head, `${escapeHtml(since)}${hint}
+        ${r.lastError ? `<br><code>${escapeHtml(r.lastError)}</code>` : ''}`);
+    }
+
+    const rank = { ok: 0, warn: 1, expired: 2 };
+    const worst = rank[rtSt] > rank[atSt] ? rtSt : atSt;
+    setTokenBadge(worst, worst === 'ok' ? 'в порядке'
+      : rank[rtSt] >= rank[atSt] ? RT_BADGE[rtSt] : TOKEN_BADGE[atSt]);
+
+    const html = sec('Access-токен', '~8 ч · обновляется сам', atSt, TOKEN_BADGE[atSt] || atSt, atHtml)
+      + sec('Refresh-токен', '~30 дн · только claude login', rtSt, RT_BADGE[rtSt], rtHtml);
     body.innerHTML = html || '<div class="usage-widget-hint">Нет данных</div>';
     $('#tokenFoot').textContent = `проверено ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
   } catch (e) {
