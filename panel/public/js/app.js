@@ -1047,7 +1047,17 @@ function fmtDur(ms) {
 const fmtHm = (ts) => new Date(ts).toLocaleString('ru-RU', {
   day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
 });
-const fmtAgo = (ts) => `${fmtHm(ts)} (${fmtDur(Date.now() - ts)} назад)`;
+// коротко, чтобы влезало в одну строку узкого виджета: «08:54 · 5 ч назад»
+const fmtAgo = (ts) => {
+  const min = Math.round((Date.now() - ts) / 60000);
+  const ago = min >= 1440 ? `${Math.floor(min / 1440)} д ${Math.floor(min % 1440 / 60)} ч`
+    : min >= 60 ? `${Math.floor(min / 60)} ч` : `${min} мин`;
+  const sameDay = new Date(ts).toDateString() === new Date().toDateString();
+  const at = sameDay
+    ? new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+    : fmtHm(ts);
+  return `${at} · ${ago} назад`;
+};
 
 let tokenLoading = false;
 async function refreshClaudeToken() {
@@ -1072,8 +1082,8 @@ async function refreshClaudeToken() {
         : `истёк ${fmtDur(t.validForMs)} назад`]);
       rows.push(['Истекает', fmtHm(t.expiresAt)]);
       // шим обновляет за 10 мин до истечения (refreshIfNeeded, тик 5 мин)
-      if (t.validForMs > 0) rows.push(['Плановое обновление', `≈ ${fmtHm(t.expiresAt - 10 * 60_000)}`]);
-      rows.push(['Последнее обновление', r.lastOkAt ? fmtAgo(r.lastOkAt)
+      if (t.validForMs > 0) rows.push(['След. обновление', `≈ ${fmtHm(t.expiresAt - 10 * 60_000)}`]);
+      rows.push(['Обновлён', r.lastOkAt ? fmtAgo(r.lastOkAt)
         : r.startedAt ? `с запуска шима (${fmtHm(r.startedAt)}) не было` : '—']);
     }
     let html = rows.length ? `<div class="token-kv">${rows.map(([k, v]) =>
