@@ -160,6 +160,25 @@ Open VSX отдаёт VSIX редиректом на этот CDN, прокси 
 Правка `proxy.env` начинает действовать только после рестарта зависимых
 сервисов.
 
+**Смена пароля прокси (инцидент 2026-11-27/28).** Пароль squid на
+`72.56.20.242` сменили, а `proxy.env` остался со старым. Шим при этом **не
+падает и health зелёный** (`/_shim/health` → `ok:true`, хотя `validForMs` уже
+отрицательный): OAuth refresh каждые 5 мин пишет в журнал `scheduled refresh:
+fetch failed` (ошибка сети, а не `invalid_grant`), access-токен протухает
+(примерно через 8 ч после последнего успешного refresh), запросы из
+контейнеров получают `502` (`upstream error: fetch failed`). На проде токен
+пролежал протухшим ~26 ч (27.11 11:54 → 28.11 14:14), пока не прописали
+новый пароль. Потом шим восстановился сам: ближайший тик refresh прошёл,
+повторный логин не понадобился, так как refresh-токен цел. Порядок действий:
+```bash
+nano /data/config/env/proxy.env          # новый user:pass в HTTPS_PROXY
+systemctl restart anthropic-shim vibe-panel vibe-admin-code
+P=$(grep ^HTTPS_PROXY= /data/config/env/proxy.env | cut -d= -f2-)
+curl -s -o /dev/null -w "%{http_code}\n" -x "$P" https://platform.claude.com/   # 200, не 407
+journalctl -u anthropic-shim -n 20 --no-pager | grep -E 'refresh ok|fetch failed'
+curl -s http://127.0.0.1:8190/_shim/health   # validForMs > 0
+```
+
 **Обязателен для `anthropic-shim`** (с 2026-10-05): без `HTTPS_PROXY` шим не
 стартует — пишет в журнал `FATAL: HTTPS_PROXY не задан…` и выходит с кодом 1,
 systemd (`Restart=always`) перезапускает его каждые 5 с, пока прокси не появится.
