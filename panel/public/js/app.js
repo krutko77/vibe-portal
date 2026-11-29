@@ -75,17 +75,19 @@ async function doRegenSshKey() {
     window.location.href = '/api/ssh-key'; // сразу отдать новый ключ на скачивание
   } catch (e) { alert(e.message); }
 }
-let _pvUri = '', _pvPath = '';
+// Кнопка 💻 на проекте: сразу открываем папку в локальном VS Code по deep-link,
+// без промежуточного поп-апа. Ключ/конфиг настраиваются один раз через
+// «💻 Десктоп VS Code» в навбаре.
 async function openDesktopVsCode(projectName) {
   try {
     const cfg = await loadSshCfg();
-    _pvUri = cfg.projectUriBase + encodeURIComponent(projectName);
-    _pvPath = ME.homeDir + '/' + projectName;
-    $('#pv-name').textContent = projectName;
-    $('#pv-path').textContent = _pvPath;
-    // Заранее будим контейнер (SSH сам уснувший не поднимает).
-    api('/api/container/start', { method: 'POST' }).catch(() => {});
-    openModal('modal-proj-vscode');
+    // Будим контейнер (SSH сам уснувший не поднимает). Ждём недолго: переход по
+    // vscode:// должен уложиться в окно user activation клика (~5 с в Chrome).
+    await Promise.race([
+      api('/api/container/start', { method: 'POST' }).catch(() => {}),
+      new Promise(r => setTimeout(r, 3000)),
+    ]);
+    window.location.href = cfg.projectUriBase + encodeURIComponent(projectName);
   } catch (e) { alert('SSH: ' + e.message); }
 }
 
@@ -1372,7 +1374,7 @@ async function refreshProjects() {
           </button>
           <button class="btn btn-sm" data-action="claude" title="Claude">CLAUDE</button>
           <button class="btn btn-sm" data-action="vscode">VS Code →</button>
-          <button class="btn btn-sm" data-action="vscode-desktop" title="Открыть в десктопном VS Code (по SSH)">💻</button>
+          <button class="btn btn-sm" data-action="vscode-desktop" title="Открыть в VS Code на компьютере (по SSH)">💻</button>
           <button class="btn btn-sm" data-action="download" title="Скачать проект (.zip)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
@@ -2226,13 +2228,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (e) { alert(e.message); }
   });
 
-  // Поп-ап «Открыть проект в VS Code» (кнопка 💻 на проекте)
-  $('#pv-open')?.addEventListener('click', () => { if (_pvUri) window.location.href = _pvUri; });
-  $('#pv-copy')?.addEventListener('click', (e) => {
-    navigator.clipboard?.writeText(_pvPath).catch(() => {});
-    const b = e.currentTarget, t = b.textContent;
-    b.textContent = '✓ Скопировано'; setTimeout(() => { b.textContent = t; }, 1200);
-  });
   // Кастомные дропдауны вместо системных <select> (вся всплывающая часть UI)
   enhanceAllSelects();
   $('#create-name').addEventListener('keydown', (e) => {

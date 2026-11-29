@@ -573,7 +573,7 @@ body.has-right-chat .section-block {
 }
 /* Инструкционные модалки могут быть высокими → ограничиваем высоту,
    тело (.modal-body) скроллится, шапка/футер на месте. */
-#modal-ssh > .modal, #modal-proj-vscode > .modal { max-height: calc(100vh - 32px); }
+#modal-ssh > .modal { max-height: calc(100vh - 32px); }
 .modal-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 14px 18px;

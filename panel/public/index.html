@@ -2819,31 +2819,6 @@ EU-VPS (для прокси):
     </div>
   </div>
 
-  <!-- ── Modal: Открыть проект в десктопном VS Code ────────── -->
-  <div class="modal-overlay hidden" id="modal-proj-vscode" role="dialog" aria-modal="true">
-    <div class="modal" style="max-width:520px">
-      <div class="modal-header">
-        <span class="modal-title">Открыть «<span id="pv-name"></span>» в VS Code</span>
-        <button class="modal-close" data-close="modal-proj-vscode" aria-label="Закрыть">✕</button>
-      </div>
-      <div class="modal-body">
-        <p class="form-hint">
-          Десктопный VS Code по SSH. Если ещё не настроил доступ — сначала кнопка
-          <b>«💻 Десктоп VS Code»</b> вверху (скачать ключ + конфиг).
-        </p>
-        <div class="step-actions">
-          <button class="btn btn-primary" id="pv-open">Открыть в VS Code локально</button>
-          <button class="btn" id="pv-copy">Скопировать адрес папки</button>
-        </div>
-        <div class="form-hint" style="margin-top:10px">Адрес папки (вставить в VS Code → <code>File → Open Folder</code>):</div>
-        <div class="path-row" id="pv-path"></div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-primary" data-close="modal-proj-vscode">Готово</button>
-      </div>
-    </div>
-  </div>
-
   <!-- ── Modal: Create project from template (старая, для секции «Шаблоны»)── -->
   <div class="modal-overlay hidden" id="modal-newproject" role="dialog" aria-modal="true">
     <div class="modal">
