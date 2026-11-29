@@ -23,6 +23,7 @@
 //   GET    /api/vps-disk        (admin) статистика диска этого VPS (Timeweb Cloud API)
 //   GET    /api/vps-metrics     (admin) история CPU/RAM этого VPS (Timeweb Cloud API)
 //   GET    /api/claude-usage    (admin) лимиты подписки Claude (сессия 5ч / неделя) через шим
+//   GET    /api/claude-token    (admin) свежесть OAuth-токена и состояние автообновления (шим /_shim/health)
 //   GET    /api/claude-status   официальный статус сервисов Claude (status.claude.com, кэш 60с)
 //   /code/<user>/*              прокси в контейнер ученика (auth-gate на сессию)
 
@@ -870,6 +871,21 @@ app.get('/api/claude-usage', requireAdmin, async (req, res) => {
     res.json(data);
   } catch (e) {
     res.status(502).json({ error: e.message });
+  }
+});
+
+// ---------- Свежесть OAuth-токена (виджет «Токен Claude») ----------
+// Шим сам обновляет токен; тут — только наблюдение: когда истекает, когда
+// последний успешный refresh, падает ли он (сломанный прокси, отозванный RT).
+// Недоступность самого шима — тоже ответ, а не 502: виджет покажет «шим лежит».
+
+app.get('/api/claude-token', requireAdmin, async (req, res) => {
+  try {
+    const r = await fetch(SHIM_LOCAL_URL + '/_shim/health', { signal: AbortSignal.timeout(5_000) });
+    const data = await r.json();
+    res.json({ shimUp: true, ...data });
+  } catch (e) {
+    res.json({ shimUp: false, status: 'expired', error: e.message, now: Date.now() });
   }
 });
 

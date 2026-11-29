@@ -108,6 +108,8 @@ function maybeReloadFromDisk() {
     if (m > credsMtime) {
       log('credentials file changed on disk — reloading');
       loadCredentials();
+      // свежий токен положил кто-то другой (хостовый claude) — это тоже успех
+      if (creds.expiresAt > Date.now() + 10 * 60_000) markRefreshOk();
     }
   } catch (e) {
     log('stat creds failed: ' + e.message);
@@ -115,6 +117,40 @@ function maybeReloadFromDisk() {
 }
 
 let refreshing = null;
+
+// Состояние автообновления для виджета «Токен Claude» в панели (/_shim/health).
+// failingSince — первая неудача после последнего успеха; сбрасывается успехом
+// refresh'а или появлением на диске свежего токена (обновил хостовый claude).
+const refreshState = {
+  startedAt: Date.now(),
+  lastOkAt: null,
+  lastAttemptAt: null,
+  lastError: null,
+  lastErrorAt: null,
+  failingSince: null,
+  failures: 0,
+};
+
+function markRefreshOk() {
+  refreshState.lastOkAt = Date.now();
+  refreshState.failingSince = null;
+  refreshState.failures = 0;
+}
+
+function markRefreshFail(e) {
+  const now = Date.now();
+  refreshState.lastError = e.message;
+  refreshState.lastErrorAt = now;
+  if (!refreshState.failingSince) refreshState.failingSince = now;
+  refreshState.failures++;
+}
+
+// ok — токен жив и последний refresh не падал; warn — refresh падает, но токен
+// ещё действует; expired — токен истёк (запросы учеников получат 401/502).
+function tokenStatus() {
+  if (!creds?.expiresAt || creds.expiresAt <= Date.now()) return 'expired';
+  return refreshState.failingSince ? 'warn' : 'ok';
+}
 
 async function refreshIfNeeded() {
   maybeReloadFromDisk();
@@ -124,6 +160,7 @@ async function refreshIfNeeded() {
 
   refreshing = (async () => {
     log('refreshing OAuth token…');
+    refreshState.lastAttemptAt = Date.now();
     const dispatcher = outboundDispatcher;
     const resp = await undiciFetch(OAUTH_TOKEN_URL, {
       method: 'POST',
@@ -144,8 +181,10 @@ async function refreshIfNeeded() {
     if (data.refresh_token) creds.refreshToken = data.refresh_token;
     creds.expiresAt = Date.now() + (data.expires_in * 1000);
     saveCredentials();
+    markRefreshOk();
     log(`refresh ok; new expiresAt=${new Date(creds.expiresAt).toISOString()}`);
-  })().finally(() => { refreshing = null; });
+  })().catch(e => { markRefreshFail(e); throw e; })
+    .finally(() => { refreshing = null; });
 
   return refreshing;
 }
@@ -388,13 +427,18 @@ async function handle(req, res) {
 
   // health
   if (req.url === '/_shim/health') {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({
-      ok: true,
+    const status = tokenStatus();
+    const body = {
+      ok: status !== 'expired',
+      status,
       expiresAt: creds?.expiresAt || null,
       now: Date.now(),
       validForMs: creds ? (creds.expiresAt - Date.now()) : null,
-    }));
+    };
+    // детали refresh (текст ошибки) — только хосту/панели, не контейнерам
+    if (/^127\./.test(ip)) body.refresh = refreshState;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
     return;
   }
 
@@ -434,6 +478,9 @@ async function handle(req, res) {
 }
 
 loadCredentials();
+// после рестарта истории нет — берём время последней записи файла кредов
+// (его переписывает каждый успешный refresh, наш или хостового claude)
+if (creds.expiresAt > Date.now()) refreshState.lastOkAt = Math.round(credsMtime);
 
 const server = http.createServer((req, res) => {
   handle(req, res).catch(err => {

@@ -2565,12 +2565,15 @@ html:not(.dark) .course-placeholder-desc a:hover {
   align-items: start;
 }
 .projects-layout > .section-block { grid-column: 2; grid-row: 1; width: 100%; }
-.usage-widget {
+.usage-side {
   grid-column: 3; grid-row: 1;
   justify-self: start;
   width: 260px;
   position: sticky; top: 16px;
   margin-top: 72px; /* вровень с шапкой таблицы, под строкой кнопок */
+  display: flex; flex-direction: column; gap: 12px;
+}
+.usage-widget {
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius);
@@ -2631,20 +2634,54 @@ html:not(.dark) .course-placeholder-desc a:hover {
 }
 .usage-widget-foot:empty { display: none; }
 
+/* ── Виджет «Токен Claude»: свежесть OAuth-токена шима ── */
+.token-badge {
+  font-size: 10px; letter-spacing: .06em; text-transform: uppercase;
+  border: 1px solid currentColor; border-radius: var(--radius);
+  padding: 1px 5px;
+}
+.token-badge:empty { display: none; }
+.token-badge.ok { color: hsl(var(--smui-green)); }
+.token-badge.warn { color: hsl(var(--smui-yellow)); }
+.token-badge.expired { color: hsl(var(--destructive)); }
+.token-kv { display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
+.token-kv-row { display: flex; justify-content: space-between; gap: 8px; }
+.token-kv-row > span:first-child { color: hsl(var(--muted-foreground)); }
+.token-kv-row > span:last-child { color: hsl(var(--foreground)); text-align: right; font-variant-numeric: tabular-nums; }
+.token-alert {
+  font-size: 11px; line-height: 1.45;
+  padding: 8px 10px; border-radius: var(--radius);
+  border: 1px solid hsl(var(--smui-yellow) / .6);
+  background: hsl(var(--smui-yellow) / .08);
+  color: hsl(var(--foreground));
+  overflow-wrap: anywhere;
+}
+.token-alert.expired {
+  border-color: hsl(var(--destructive) / .7);
+  background: hsl(var(--destructive) / .1);
+}
+.token-alert b { display: block; margin-bottom: 3px; }
+.token-alert code { font-size: 10px; color: hsl(var(--muted-foreground)); }
+#tokenWidget.warn { border-color: hsl(var(--smui-yellow) / .7); }
+#tokenWidget.expired { border-color: hsl(var(--destructive) / .8); }
+
 @container (max-width: 1780px) {
   .projects-layout { grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
   .projects-layout > .section-block { grid-column: 1; grid-row: 2; }
-  .usage-widget {
+  .usage-side {
     grid-column: 1; grid-row: 1;
     position: static; margin-top: 0;
     width: 100%; max-width: 1200px; justify-self: center;
+    flex-direction: row; flex-wrap: wrap; align-items: stretch;
   }
+  .usage-side > .usage-widget { flex: 1 1 320px; }
   .usage-widget-body { flex-direction: row; flex-wrap: wrap; gap: 12px 28px; }
   .usage-row { flex: 1 1 200px; }
+  .token-kv, .token-alert { flex: 1 1 200px; }
 }
-body.has-left-chat .usage-widget,
-body.has-right-chat .usage-widget { max-width: none; }
-@media (max-width: 1300px) { .usage-widget { max-width: none; } }
+body.has-left-chat .usage-side,
+body.has-right-chat .usage-side { max-width: none; }
+@media (max-width: 1300px) { .usage-side { max-width: none; } }
 
 /* ── Статус Claude (status.claude.com): чип в навбаре + модалка ── */
 .cs-chip {

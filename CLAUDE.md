@@ -150,7 +150,17 @@ Reverse-proxy на хосте `:8190`, который:
    чанки `Uint8Array` — декодим потоковым `TextDecoder`. Просмотр — только admin
    (см. `/api/transcripts/*` и страницу `/logs.html`).
 
-Health: `curl http://127.0.0.1:8190/_shim/health`.
+Health: `curl http://127.0.0.1:8190/_shim/health` → `status`: `ok` (токен
+жив, refresh не падал) / `warn` (refresh падает, токен ещё действует) /
+`expired` (токен истёк, `ok:false`). С loopback дополнительно `refresh`:
+`lastOkAt`, `failingSince`, `failures`, `lastError` (текст ошибки — только
+хосту, контейнерам не отдаётся). После рестарта шима `lastOkAt` берётся из
+mtime файла кредов. Панель показывает это admin'у виджетом **«Токен Claude»**
+под «Лимитами Claude» (`/api/claude-token`, опрос раз в минуту): срок жизни,
+плановое обновление, последнее успешное, а при сбое — красную/жёлтую плашку
+с подсказкой (`fetch failed` → прокси/`proxy.env`, `invalid_grant` → нужен
+`claude login`). Сделано после инцидента 2026-11-27/28: сменили пароль прокси,
+refresh ~26 ч молча падал, health при этом был зелёный.
 
 **Лимиты подписки** (`GET /_shim/usage`, только с loopback — из vibe-net 403):
 проценты окна «сессия 5 ч» и «неделя» из `api.anthropic.com/api/oauth/usage`
@@ -217,6 +227,7 @@ systemctl restart anthropic-shim
 | POST | `/api/students/:u/password`, `/api/students/:u/token-usage/reset` | admin | смена пароля / сброс счётчика расходов |
 | GET | `/api/vps-metrics`, `/api/vps-disk` | admin | CPU/RAM/диск сервера из Timeweb Cloud API (`TIMEWEB_API_TOKEN`) |
 | GET | `/api/claude-usage` | admin | Лимиты подписки Claude (сессия 5 ч / неделя, %) через шим `/_shim/usage` |
+| GET | `/api/claude-token` | admin | Свежесть OAuth-токена и состояние автообновления через шим `/_shim/health` |
 | GET | `/api/claude-status` | user | Официальный статус сервисов Claude (status.claude.com, кэш 60 с) |
 | GET | `/api/transcripts` | admin | список учеников с датами (аудит диалогов) |
 | GET | `/api/transcripts/_feed` | admin | вся лента диалогов (опц. `?user=`), для `/logs.html` |

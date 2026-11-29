@@ -179,6 +179,18 @@ journalctl -u anthropic-shim -n 20 --no-pager | grep -E 'refresh ok|fetch failed
 curl -s http://127.0.0.1:8190/_shim/health   # validForMs > 0
 ```
 
+**Виджет «Токен Claude» (с 2026-11-29)** — чтобы такой сбой было видно сразу.
+Едет с `git clone` целиком, ручных шагов нет (только рестарт `anthropic-shim`
+и `vibe-panel` после обновления кода). Файлы: `shim/server.js`
+(`refreshState`, `tokenStatus()`, расширенный `/_shim/health`),
+`panel/server.js` (`GET /api/claude-token`, admin), `panel/public/index.html`
+(колонка `.usage-side` с двумя виджетами), `panel/public/js/app.js`
+(`refreshClaudeToken`), `panel/public/css/style.css` (`.token-*`). Проверка:
+```bash
+curl -s http://127.0.0.1:8190/_shim/health   # status:"ok" + объект refresh (только с loopback)
+docker exec vibe-<u> curl -s http://172.30.0.1:8190/_shim/health   # без поля refresh
+```
+
 **Обязателен для `anthropic-shim`** (с 2026-10-05): без `HTTPS_PROXY` шим не
 стартует — пишет в журнал `FATAL: HTTPS_PROXY не задан…` и выходит с кодом 1,
 systemd (`Restart=always`) перезапускает его каждые 5 с, пока прокси не появится.

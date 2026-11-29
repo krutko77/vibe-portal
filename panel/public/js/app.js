@@ -968,6 +968,7 @@ async function refreshAll() {
     refreshTemplates(),
     ME?.isAdmin ? refreshUsers() : Promise.resolve(),
     ME?.isAdmin ? refreshClaudeUsage() : Promise.resolve(),
+    ME?.isAdmin ? refreshClaudeToken() : Promise.resolve(),
     refreshClaudeStatus(),
   ]);
 }
@@ -1025,8 +1026,87 @@ $('#usageRefresh')?.addEventListener('click', refreshClaudeUsage);
 // раз в минуту, только пока админ смотрит на вкладку «Проекты»
 setInterval(() => {
   if (ME?.isAdmin && document.visibilityState === 'visible'
-      && !$('.view-projects')?.classList.contains('hidden')) refreshClaudeUsage();
+      && !$('.view-projects')?.classList.contains('hidden')) {
+    refreshClaudeUsage();
+    refreshClaudeToken();
+  }
 }, 60_000);
+
+// ── Виджет «Токен Claude» (admin) ──────────────────────────
+// Свежесть OAuth-токена, который шим обновляет сам (каждые ~8 ч, за 10 мин до
+// истечения). Нужен, чтобы сломанный прокси / отозванный refresh-токен было
+// видно сразу, а не через сутки по 502 у учеников (инцидент 2026-11-27/28).
+
+const TOKEN_BADGE = { ok: 'обновляется', warn: 'сбой обновления', expired: 'истёк' };
+
+function fmtDur(ms) {
+  const min = Math.max(0, Math.round(Math.abs(ms) / 60000));
+  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+  return d ? `${d} д ${h} ч` : h ? `${h} ч ${m} мин` : `${m} мин`;
+}
+const fmtHm = (ts) => new Date(ts).toLocaleString('ru-RU', {
+  day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+const fmtAgo = (ts) => `${fmtHm(ts)} (${fmtDur(Date.now() - ts)} назад)`;
+
+let tokenLoading = false;
+async function refreshClaudeToken() {
+  const body = $('#tokenBody');
+  if (!body || tokenLoading) return;
+  tokenLoading = true;
+  $('#tokenRefresh')?.classList.add('spin');
+  try {
+    const t = await api('/api/claude-token');
+    const st = t.status || 'expired';
+    const r = t.refresh || {};
+    $('#tokenWidget').classList.remove('ok', 'warn', 'expired');
+    $('#tokenWidget').classList.add(st);
+    const badge = $('#tokenBadge');
+    badge.className = 'token-badge ' + st;
+    badge.textContent = TOKEN_BADGE[st] || st;
+
+    const rows = [];
+    if (t.shimUp && t.expiresAt) {
+      rows.push(['Действует', t.validForMs > 0
+        ? `ещё ${fmtDur(t.validForMs)}`
+        : `истёк ${fmtDur(t.validForMs)} назад`]);
+      rows.push(['Истекает', fmtHm(t.expiresAt)]);
+      // шим обновляет за 10 мин до истечения (refreshIfNeeded, тик 5 мин)
+      if (t.validForMs > 0) rows.push(['Плановое обновление', `≈ ${fmtHm(t.expiresAt - 10 * 60_000)}`]);
+      rows.push(['Последнее обновление', r.lastOkAt ? fmtAgo(r.lastOkAt)
+        : r.startedAt ? `с запуска шима (${fmtHm(r.startedAt)}) не было` : '—']);
+    }
+    let html = rows.length ? `<div class="token-kv">${rows.map(([k, v]) =>
+      `<div class="token-kv-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`).join('')}</div>` : '';
+
+    if (!t.shimUp) {
+      html += `<div class="token-alert expired"><b>Шим недоступен</b>
+        Ученики не могут работать с Claude. Проверьте
+        <code>systemctl status anthropic-shim</code>.
+        <br><code>${escapeHtml(t.error || '')}</code></div>`;
+    } else if (st !== 'ok') {
+      const since = r.failingSince ? `Обновление не проходит с ${fmtAgo(r.failingSince)}, попыток: ${r.failures}. ` : '';
+      const head = st === 'expired' ? 'Токен истёк — Claude у учеников не работает' : 'Автообновление токена не проходит';
+      // «fetch failed» = сеть/прокси, «invalid_grant» = refresh-токен отозван
+      const hint = /invalid_grant|401|400/.test(r.lastError || '')
+        ? 'Refresh-токен отклонён: нужен повторный <code>claude login</code> на сервере.'
+        : 'Похоже на проблему сети/прокси: проверьте <code>/data/config/env/proxy.env</code> (пароль прокси) и доступность прокси-VPS.';
+      html += `<div class="token-alert ${st}"><b>${escapeHtml(head)}</b>
+        ${escapeHtml(since)}${hint}
+        ${r.lastError ? `<br><code>${escapeHtml(r.lastError)}</code>` : ''}</div>`;
+    }
+    body.innerHTML = html || '<div class="usage-widget-hint">Нет данных</div>';
+    $('#tokenFoot').textContent = `проверено ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    body.innerHTML = `<div class="usage-widget-hint error">Не удалось загрузить: ${escapeHtml(e.message)}</div>`;
+  } finally {
+    tokenLoading = false;
+    $('#tokenRefresh')?.classList.remove('spin');
+  }
+}
+
+$('#tokenRefresh')?.addEventListener('click', refreshClaudeToken);
 
 // ── Статус Claude (status.claude.com) ──────────────────────
 // Чип в навбаре + модалка с сервисами и активными инцидентами. Видят все
