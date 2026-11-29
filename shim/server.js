@@ -85,6 +85,10 @@ function loadCredentials() {
     accessToken: o.accessToken,
     refreshToken: o.refreshToken,
     expiresAt: o.expiresAt, // ms
+    // Абсолютный срок жизни refresh-токена (~30 дней от `claude login`):
+    // ротация RT его НЕ продлевает — после него только ручной логин
+    // (инцидент 2026-11-29, «Refresh token expired»).
+    refreshTokenExpiresAt: o.refreshTokenExpiresAt || null, // ms
     raw: json,
   };
   credsMtime = fs.statSync(CREDENTIALS_PATH).mtimeMs;
@@ -98,6 +102,7 @@ function saveCredentials() {
   o.accessToken = creds.accessToken;
   o.refreshToken = creds.refreshToken;
   o.expiresAt = creds.expiresAt;
+  if (creds.refreshTokenExpiresAt) o.refreshTokenExpiresAt = creds.refreshTokenExpiresAt;
   fs.writeFileSync(CREDENTIALS_PATH, JSON.stringify(json, null, 2));
   credsMtime = fs.statSync(CREDENTIALS_PATH).mtimeMs;
 }
@@ -180,6 +185,11 @@ async function refreshIfNeeded() {
     creds.accessToken = data.access_token;
     if (data.refresh_token) creds.refreshToken = data.refresh_token;
     creds.expiresAt = Date.now() + (data.expires_in * 1000);
+    // если сервер сообщает срок RT — берём его; иначе остаётся срок от логина
+    if (data.refresh_token_expires_in) {
+      creds.refreshTokenExpiresAt = Date.now() + (data.refresh_token_expires_in * 1000);
+    }
+    log(`refresh response fields: ${Object.keys(data).join(',')}`);
     saveCredentials();
     markRefreshOk();
     log(`refresh ok; new expiresAt=${new Date(creds.expiresAt).toISOString()}`);
@@ -434,6 +444,9 @@ async function handle(req, res) {
       expiresAt: creds?.expiresAt || null,
       now: Date.now(),
       validForMs: creds ? (creds.expiresAt - Date.now()) : null,
+      // срок refresh-токена: после него автообновление невозможно, нужен `claude login`
+      refreshTokenExpiresAt: creds?.refreshTokenExpiresAt || null,
+      refreshTokenValidForMs: creds?.refreshTokenExpiresAt ? (creds.refreshTokenExpiresAt - Date.now()) : null,
     };
     // детали refresh (текст ошибки) — только хосту/панели, не контейнерам
     if (/^127\./.test(ip)) body.refresh = refreshState;

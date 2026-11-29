@@ -191,6 +191,33 @@ curl -s http://127.0.0.1:8190/_shim/health   # status:"ok" + объект refres
 docker exec vibe-<u> curl -s http://172.30.0.1:8190/_shim/health   # без поля refresh
 ```
 
+**Срок жизни refresh-токена: раз в ~30 дней нужен ручной `claude login`
+(инцидент 2026-11-29).** У OAuth refresh-токена есть **абсолютный** срок
+(`refreshTokenExpiresAt` в `.credentials.json`, ставит `claude login`):
+ротация RT при каждом refresh его **не продлевает**. 29.11 в 11:30 UTC срок
+истёк. Плановый refresh в 13:45 получил `400 invalid_grant "Refresh token
+expired"`, access-токен протух в 13:54, пришлось входить вручную через
+браузер. Автоматически это не обойти: ограничение на стороне Anthropic.
+Поэтому сделано заблаговременное предупреждение:
+- `shim/server.js` читает `refreshTokenExpiresAt` из файла кредов, отдаёт в
+  `/_shim/health` поля `refreshTokenExpiresAt`/`refreshTokenValidForMs`
+  (их видят и контейнеры, в них нет секретов). При сохранении кредов поле
+  не теряется. Если ответ refresh содержит `refresh_token_expires_in`, срок
+  берётся оттуда. Ключи ответа (без значений) пишутся в журнал как
+  `refresh response fields: …`, по ним видно, что реально присылает сервер.
+- Виджет «Токен Claude» показывает строку «Вход до», а за 5 дней
+  (`RT_WARN_MS`) до срока выводит жёлтую плашку «Скоро понадобится вход в
+  Claude», за 1 день (`RT_CRIT_MS`) — красную. Ошибка `Refresh token expired`
+  получает отдельную подсказку.
+
+Едет с `git clone`, ручных шагов нет. На новом сервере срок появится сам
+после `claude login` (шаг 6). Повторный вход (заранее, до срока):
+```bash
+claude login                      # на хосте, от root; пишет /root/.claude/.credentials.json
+# шим подхватит файл по mtime без рестарта
+curl -s http://127.0.0.1:8190/_shim/health | grep -o '"refreshTokenExpiresAt":[0-9]*'   # новый срок ≈ +30 дней
+```
+
 **Обязателен для `anthropic-shim`** (с 2026-10-05): без `HTTPS_PROXY` шим не
 стартует — пишет в журнал `FATAL: HTTPS_PROXY не задан…` и выходит с кодом 1,
 systemd (`Restart=always`) перезапускает его каждые 5 с, пока прокси не появится.

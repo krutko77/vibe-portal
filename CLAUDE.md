@@ -162,6 +162,15 @@ mtime файла кредов. Панель показывает это admin'у
 `claude login`). Сделано после инцидента 2026-11-27/28: сменили пароль прокси,
 refresh ~26 ч молча падал, health при этом был зелёный.
 
+**Refresh-токен живёт ~30 дней от `claude login`, и ротация этот срок НЕ
+продлевает.** Поле `refreshTokenExpiresAt` в `.credentials.json` — реальный
+предел, а не устаревшее значение. После него refresh получает
+`invalid_grant "Refresh token expired"`, и нужен ручной `claude login` на
+хосте (инцидент 2026-11-29). Шим отдаёт срок в `/_shim/health`
+(`refreshTokenExpiresAt`/`refreshTokenValidForMs`), виджет показывает
+«Вход до» и предупреждает за 5 дней (жёлтым) и за 1 день (красным). Текущий
+срок — 2026-12-28 04:31 UTC.
+
 **Лимиты подписки** (`GET /_shim/usage`, только с loopback — из vibe-net 403):
 проценты окна «сессия 5 ч» и «неделя» из `api.anthropic.com/api/oauth/usage`
 (то же, что раздел «Account & Usage» в расширении VS Code; в контейнерах его нет,
