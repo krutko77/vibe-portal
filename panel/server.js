@@ -44,6 +44,7 @@ import {
   dockerStart, dockerStop, containerStatus, workspaceDir,
   touchActivity, startReaper, provisionSsh,
   listTrash, restoreTrash, purgeTrashItem, purgeAllTrash, TRASH_RETENTION_DAYS,
+  isProjectName,
 } from './lib/students.js';
 import { sshConfig, privateKey, regenerateKeys } from './lib/ssh-access.js';
 import { homeDirFor } from './lib/home-dir.js';
@@ -324,7 +325,7 @@ app.get('/api/projects', requireAuth, (req, res) => {
 
 app.delete('/api/projects/:name', requireAuth, (req, res) => {
   const name = req.params.name;
-  if (!/^[a-zA-Z0-9._-]+$/.test(name)) {
+  if (!isProjectName(name)) {
     return res.status(400).json({ error: 'invalid project name' });
   }
   const ws = workspaceDir(req.session.user);
@@ -374,7 +375,7 @@ const TEMPLATES_DIR = process.env.TEMPLATES_DIR || '/opt/vibe-portal/templates';
 // Возвращает абсолютный путь к корню для просмотра.
 // kind=project — workspace залогиненного юзера; kind=template — общий каталог.
 function exploreRoot(req, kind, name) {
-  if (!/^[a-zA-Z0-9._-]+$/.test(name || '')) return null;
+  if (!isProjectName(name)) return null;
   let base;
   if (kind === 'template') base = path.join(TEMPLATES_DIR, name);
   else base = path.join(workspaceDir(req.session.user), name);
@@ -386,7 +387,7 @@ function exploreRoot(req, kind, name) {
 
 function requireOwnProject(req, res, next) {
   const slug = req.query.project || req.body?.project;
-  if (!slug || !/^[a-zA-Z0-9._-]+$/.test(slug)) {
+  if (!isProjectName(slug)) {
     return res.status(400).json({ error: 'invalid project' });
   }
   // Ученик имеет доступ только к своим проектам; admin — ко всем (передаётся
@@ -623,7 +624,8 @@ app.post('/api/projects/from-template', requireAuth, (req, res) => {
 function streamZip(res, parentDir, entry, filename) {
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition',
-    `attachment; filename="${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
+    `attachment; filename="${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"; ` +
+    `filename*=UTF-8''${encodeURIComponent(filename)}`);
   const zip = spawn('zip', [
     '-r', '-q', '-',
     entry,
@@ -642,7 +644,7 @@ function streamZip(res, parentDir, entry, filename) {
 // Скачать свой проект zip'ом.
 app.get('/api/projects/:name/download', requireAuth, (req, res) => {
   const name = req.params.name;
-  if (!/^[a-zA-Z0-9._-]+$/.test(name)) return res.status(400).json({ error: 'invalid project name' });
+  if (!isProjectName(name)) return res.status(400).json({ error: 'invalid project name' });
   const ws = workspaceDir(req.session.user);
   const dir = path.join(ws, name);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
@@ -690,8 +692,7 @@ app.get('/api/template-claude/:which', requireAuth, (req, res) => {
 // Хелпер: проверка владения проектом (или админ через ?asUser=).
 function resolveProjectTarget(req) {
   const name = req.params.name;
-  if (!/^[a-zA-Z0-9._-]+$/.test(name)) return null;
-  if (name.startsWith('.') || name === '.' || name === '..') return null;
+  if (!isProjectName(name)) return null;
   const asUser = req.session.isAdmin && req.query.asUser ? req.query.asUser : req.session.user;
   if (!/^[a-zA-Z0-9._-]+$/.test(asUser)) return null;
   const dir = path.join(workspaceDir(asUser), name);

@@ -176,9 +176,17 @@ export async function deleteStudent(username) {
 // TRASH_RETENTION_DAYS (30) дней, потом purgeExpiredTrash() стирает навсегда
 // (дёргается из startReaper(), раз в 5 минут).
 export const TRASH_RETENTION_DAYS = parseInt(process.env.TRASH_RETENTION_DAYS || '30', 10);
-// Имя проекта ограничено тем же charset, что и в server.js (`/^[a-zA-Z0-9._-]+$/`)
-// — без `/`, иначе `id` из URL (restoreTrash/purgeTrashItem) открыл бы path traversal.
-const TRASH_ENTRY_RE = /^([a-zA-Z0-9._-]+)-(\d{13,})$/;
+// Допустимое имя папки проекта: буквы/цифры ЛЮБОГО алфавита (\p{L}\p{N} — папки
+// вроде «1С_Enterprise» с кириллической «С» реально бывают), `.`, `_`, `-`.
+// Без `/` и без ведущей точки (`.`, `..`, `.deleted` и прочие служебные) —
+// иначе имя из URL открыло бы path traversal. Единый источник для server.js.
+const PROJECT_NAME_CHARS = '[\\p{L}\\p{N}._-]+';
+const PROJECT_NAME_RE = new RegExp(`^${PROJECT_NAME_CHARS}$`, 'u');
+export function isProjectName(name) {
+  return typeof name === 'string' && PROJECT_NAME_RE.test(name) && !name.startsWith('.');
+}
+// Тот же charset — `id` из URL (restoreTrash/purgeTrashItem) не должен содержать `/`.
+const TRASH_ENTRY_RE = new RegExp(`^(${PROJECT_NAME_CHARS})-(\\d{13,})$`, 'u');
 
 function trashDir(username) {
   return path.join(workspaceDir(username), '.deleted');

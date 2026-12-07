@@ -960,6 +960,17 @@ curl -X POST http://127.0.0.1:3020/api/projects/<project>/section \
   умолчанию 30 дней, `TRASH_RETENTION_DAYS`) подвешена на тот же 5-минутный
   `setInterval`, что и idle-reaper (`startReaper()`) — отдельного таймера
   заводить не нужно.
+- **Имена проектов с не-латинскими буквами** (2026-12-07). Все роуты, берущие
+  имя проекта из URL/query (удаление в корзину, скачивание zip, раздел,
+  проводник, project-chat, разбор записей корзины), проверяют его одной
+  функцией `isProjectName()` из `panel/lib/students.js`: буквы/цифры любого
+  алфавита (`\p{L}\p{N}`) + `._-`, без `/` и без ведущей точки. Раньше там
+  стояла латиница `[a-zA-Z0-9._-]`, и папка `1С_Enterprise` (кириллическая «С»)
+  отдавала 400 `invalid project name` — проект не удалялся в корзину.
+  Zip отдаётся с `filename*=UTF-8''…`, чтобы имя архива не превращалось в `_`.
+  Ручных шагов нет. Проверка: `cd panel && node -e "import('./lib/students.js')
+  .then(m=>console.log(m.isProjectName('1С_x'), m.isProjectName('..')))"` →
+  `true false`.
 - **Прочие функции панели без отдельной настройки** — сверено с роутами
   `panel/server.js` 2026-11-09: чаты в панели (project-chat
   `/api/project-chat/*` с автокомпактом и stateless user-chat `/api/chat*`;
