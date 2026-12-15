@@ -1043,6 +1043,7 @@ const TOKEN_BADGE = { ok: 'обновляется', warn: 'сбой обновл
 // Refresh-токен живёт ~30 дней от `claude login`, ротация срок не продлевает —
 // заранее напоминаем о ручном входе (инцидент 2026-11-29).
 const RT_WARN_MS = 5 * 86_400_000, RT_CRIT_MS = 86_400_000;
+const RT_LIFETIME_MS = 30 * 86_400_000;
 const RT_BADGE = { ok: 'действует', warn: 'скоро вход', expired: 'нужен вход' };
 
 function setTokenBadge(st, text) {
@@ -1108,6 +1109,10 @@ async function refreshClaudeToken() {
       rtLeft > 0 ? ['Осталось', fmtDur(rtLeft)] : ['Истёк', `${fmtDur(rtLeft)} назад`],
     ] : [['Срок', 'неизвестен']];
     let rtHtml = kv(rtRows);
+    // дата входа не хранится — выводим из срока (живёт RT_LIFETIME_MS от claude login)
+    const rtIssued = t.refreshTokenExpiresAt
+      ? `выдан ≈ ${new Date(t.refreshTokenExpiresAt - RT_LIFETIME_MS).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}`
+      : '~30 дн';
     if (rtDead) {
       rtHtml += alert('expired', 'Refresh-токен недействителен', `${/expired/i.test(r.lastError)
         ? 'Закончился срок (~30 дней от входа).' : 'Сервер его отклонил (отозван или заменён).'}
@@ -1144,7 +1149,7 @@ async function refreshClaudeToken() {
       : rank[rtSt] >= rank[atSt] ? RT_BADGE[rtSt] : TOKEN_BADGE[atSt]);
 
     const html = sec('Access-токен', '~8 ч · обновляется сам', atSt, TOKEN_BADGE[atSt] || atSt, atHtml)
-      + sec('Refresh-токен', '~30 дн · только claude login', rtSt, RT_BADGE[rtSt], rtHtml);
+      + sec('Refresh-токен', `${rtIssued} · только claude login`, rtSt, RT_BADGE[rtSt], rtHtml);
     body.innerHTML = html || '<div class="usage-widget-hint">Нет данных</div>';
     $('#tokenFoot').textContent = `проверено ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
   } catch (e) {
