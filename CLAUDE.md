@@ -170,7 +170,7 @@ refresh ~26 ч молча падал, health при этом был зелёны
 (`refreshTokenExpiresAt`/`refreshTokenValidForMs`). Виджет разделён на секции
 «Access-токен» и «Refresh-токен», каждая со своим бейджем; refresh-секция
 предупреждает за 5 дней (жёлтым) и за 1 день (красным). Текущий
-срок — 2026-12-28 04:31 UTC.
+срок — 2027-01-24 03:17 UTC (`claude login` 2026-12-27).
 
 **Лимиты подписки** (`GET /_shim/usage`, только с loopback — из vibe-net 403):
 проценты окна «сессия 5 ч» и «неделя» из `api.anthropic.com/api/oauth/usage`
