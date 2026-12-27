@@ -18,6 +18,7 @@
 //   HTTPS_PROXY       — HTTPS_PROXY для outbound. ОБЯЗАТЕЛЕН: без него шим не
 //                       стартует (прямые запросы к Anthropic запрещены)
 //   OAUTH_CLIENT_ID   — client_id для refresh (default из claude-cli)
+//   LOGIN_STATE_PATH  — где помнить дату последнего `claude login` (для виджета)
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -44,6 +45,8 @@ const outboundDispatcher = new ProxyAgent(HTTPS_PROXY);
 const OAUTH_CLIENT_ID = process.env.OAUTH_CLIENT_ID
   || '9d1c250a-e61b-44d9-88ed-5944d1962f5e'; // claude-code client id
 const OAUTH_TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
+const LOGIN_STATE_PATH = process.env.LOGIN_STATE_PATH
+  || '/data/config/auth/claude-login.json';
 const ALLOWED_CIDRS = (process.env.ALLOWED_CIDRS || '')
   .split(',').map(s => s.trim()).filter(Boolean);
 
@@ -93,6 +96,31 @@ function loadCredentials() {
   };
   credsMtime = fs.statSync(CREDENTIALS_PATH).mtimeMs;
   log(`creds loaded; expiresAt=${new Date(creds.expiresAt).toISOString()}`);
+  trackLogin();
+}
+
+// ---------- дата последнего `claude login` ----------
+// В кредах её нет, а срок RT сервер выдаёт не ровно 30 дней (27.12 вышло
+// ~27.5 сут), поэтому «срок − 30 дн» врёт. Новый логин = срок RT прыгнул
+// вперёд больше чем на сутки (ротация двигает его лишь на секунды). Время
+// логина = mtime файла кредов в момент, когда мы впервые видим новый срок.
+let loginState = null; // { loginAt, refreshTokenExpiresAt }
+
+function trackLogin() {
+  const rtExp = creds.refreshTokenExpiresAt;
+  if (!rtExp) return;
+  if (loginState === null) {
+    try { loginState = JSON.parse(fs.readFileSync(LOGIN_STATE_PATH, 'utf-8')); }
+    catch { loginState = {}; }
+  }
+  if (loginState.refreshTokenExpiresAt && rtExp <= loginState.refreshTokenExpiresAt + 86_400_000) return;
+  loginState = { loginAt: credsMtime, refreshTokenExpiresAt: rtExp };
+  try {
+    fs.writeFileSync(LOGIN_STATE_PATH, JSON.stringify(loginState, null, 2));
+    log(`claude login detected at ${new Date(credsMtime).toISOString()}`);
+  } catch (e) {
+    log('save login state failed: ' + e.message);
+  }
 }
 
 function saveCredentials() {
@@ -447,6 +475,7 @@ async function handle(req, res) {
       // срок refresh-токена: после него автообновление невозможно, нужен `claude login`
       refreshTokenExpiresAt: creds?.refreshTokenExpiresAt || null,
       refreshTokenValidForMs: creds?.refreshTokenExpiresAt ? (creds.refreshTokenExpiresAt - Date.now()) : null,
+      loginAt: loginState?.loginAt || null, // последний `claude login` (mtime кредов)
     };
     // детали refresh (текст ошибки) — только хосту/панели, не контейнерам
     if (/^127\./.test(ip)) body.refresh = refreshState;

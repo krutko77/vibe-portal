@@ -162,15 +162,18 @@ mtime файла кредов. Панель показывает это admin'у
 `claude login`). Сделано после инцидента 2026-11-27/28: сменили пароль прокси,
 refresh ~26 ч молча падал, health при этом был зелёный.
 
-**Refresh-токен живёт ~30 дней от `claude login`, и ротация этот срок НЕ
-продлевает.** Поле `refreshTokenExpiresAt` в `.credentials.json` — реальный
+**Refresh-токен живёт ~27–30 дней от `claude login` (срок задаёт сервер,
+не ровно 30), и ротация этот срок НЕ продлевает.** Поле `refreshTokenExpiresAt` в `.credentials.json` — реальный
 предел, а не устаревшее значение. После него refresh получает
 `invalid_grant "Refresh token expired"`, и нужен ручной `claude login` на
 хосте (инцидент 2026-11-29). Шим отдаёт срок в `/_shim/health`
 (`refreshTokenExpiresAt`/`refreshTokenValidForMs`). Виджет разделён на секции
 «Access-токен» и «Refresh-токен», каждая со своим бейджем; refresh-секция
 предупреждает за 5 дней (жёлтым) и за 1 день (красным). Текущий
-срок — 2027-01-24 03:17 UTC (`claude login` 2026-12-27).
+срок — 2027-01-24 03:17 UTC (`claude login` 2026-12-27). Дату входа шим
+запоминает сам (`/data/config/auth/claude-login.json`, поле `loginAt` в
+health, подпись «выдан ДД.ММ» в виджете). После `claude login` —
+`systemctl restart anthropic-shim`.
 
 **Лимиты подписки** (`GET /_shim/usage`, только с loopback — из vibe-net 403):
 проценты окна «сессия 5 ч» и «неделя» из `api.anthropic.com/api/oauth/usage`

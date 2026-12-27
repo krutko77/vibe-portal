@@ -1043,7 +1043,7 @@ const TOKEN_BADGE = { ok: 'обновляется', warn: 'сбой обновл
 // Refresh-токен живёт ~30 дней от `claude login`, ротация срок не продлевает —
 // заранее напоминаем о ручном входе (инцидент 2026-11-29).
 const RT_WARN_MS = 5 * 86_400_000, RT_CRIT_MS = 86_400_000;
-const RT_LIFETIME_MS = 30 * 86_400_000;
+const RT_LIFETIME_MS = 30 * 86_400_000; // только фолбэк, если шим не знает loginAt
 const RT_BADGE = { ok: 'действует', warn: 'скоро вход', expired: 'нужен вход' };
 
 function setTokenBadge(st, text) {
@@ -1109,9 +1109,10 @@ async function refreshClaudeToken() {
       rtLeft > 0 ? ['Осталось', fmtDur(rtLeft)] : ['Истёк', `${fmtDur(rtLeft)} назад`],
     ] : [['Срок', 'неизвестен']];
     let rtHtml = kv(rtRows);
-    // дата входа не хранится — выводим из срока (живёт RT_LIFETIME_MS от claude login)
-    const rtIssued = t.refreshTokenExpiresAt
-      ? `выдан ≈ ${new Date(t.refreshTokenExpiresAt - RT_LIFETIME_MS).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}`
+    // дата входа — от шима (loginAt); если её нет, грубая оценка «срок − 30 дн»
+    const ddmm = (ts) => new Date(ts).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+    const rtIssued = t.loginAt ? `выдан ${ddmm(t.loginAt)}`
+      : t.refreshTokenExpiresAt ? `выдан ≈ ${ddmm(t.refreshTokenExpiresAt - RT_LIFETIME_MS)}`
       : '~30 дн';
     if (rtDead) {
       rtHtml += alert('expired', 'Refresh-токен недействителен', `${/expired/i.test(r.lastError)
